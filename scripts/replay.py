@@ -1,13 +1,15 @@
 #!/usr/bin/env python3
-"""命令行手动推进副本，可模拟进程级崩溃以验证“从最近完成的提交接续”。
+"""命令行手动回放工单提交，可模拟进程级崩溃以验证“从最后完整提交接续”。
 
 用法：
   python -m scripts.replay --max-commits 5
   python -m scripts.replay --crash-at 3      # 回放提交 3 的事务提交后 os._exit
   python -m scripts.replay --status
 
-崩溃模式特意用 os._exit：不执行任何 Python 清理，模拟真实进程被 kill -9 / 断电。
-SQLite 事务保证崩溃时未提交的整提交回滚，已提交的 read_index 与 progress 一起保留。
+回放按提交顺序进行，每个提交在一个副本事务内完成覆盖统计变更、读索引变更与
+进度推进（覆盖和进度一起落盘）。崩溃模式特意用 os._exit：不执行任何 Python
+清理，模拟真实进程被 kill -9 / 断电；SQLite 事务保证崩溃时未提交的整提交回滚，
+已提交内容与 progress 一起保留，重启后从 last_seq+1 接续、不重复回放。
 """
 from __future__ import annotations
 
@@ -25,7 +27,7 @@ from app import replay  # noqa: E402
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="手动推进 SQLite 副本")
+    parser = argparse.ArgumentParser(description="手动回放 SQLite 副本（工单流）")
     parser.add_argument("--max-commits", type=int, default=1)
     parser.add_argument(
         "--crash-at",
@@ -61,19 +63,20 @@ def main() -> int:
             print(f"FAULT: 回放提交 {nxt} 前被注入故障中断，进度仍为 {last}", file=sys.stderr)
             return 2
 
-        rows = primary.execute(
-            "SELECT id, seq, device_id, op, old_status, new_status "
-            "FROM change_log WHERE seq = ? ORDER BY id",
+        events = primary.execute(
+            "SELECT id, seq, kind, team_id, ticket_no, device_start, device_end, "
+            "device_id, op, new_status FROM commit_events WHERE seq = ? ORDER BY id",
             (nxt,),
         ).fetchall()
-        if not rows:
-            print(f"ERROR: 主库缺少提交 {nxt} 的日志", file=sys.stderr)
+        if not events:
+            print(f"ERROR: 主库缺少提交 {nxt} 的事件", file=sys.stderr)
             return 3
 
+        # 覆盖、读索引与进度在同一事务落盘
         with replica:
-            replay._apply_commit(replica, rows, nxt)
+            replay._apply_commit(replica, events, nxt)
         applied.append(nxt)
-        print(f"applied seq={nxt} ({len(rows)} 条变更)")
+        print(f"applied seq={nxt} ({len(events)} 个事件)")
 
         if args.crash_at is not None and nxt == args.crash_at:
             print(f"CRASH: 提交 {nxt} 已落盘，模拟进程崩溃 os._exit(1)", file=sys.stderr)

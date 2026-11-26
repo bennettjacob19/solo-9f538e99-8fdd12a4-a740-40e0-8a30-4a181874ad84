@@ -1,8 +1,8 @@
 services:
-  maintenance-api:
+  workorder-api:
     build: .
-    image: maintenance-replay-demo:latest
-    container_name: maintenance-api
+    image: workorder-coverage-demo:latest
+    container_name: workorder-api
     ports:
       - "8000:8000"
     environment:
@@ -11,8 +11,8 @@ services:
       PRIMARY_DB: /data/primary.sqlite3
       REPLICA_DB: /data/replica.sqlite3
     volumes:
-      - maintenance-data:/data
+      - workorder-data:/data
     restart: unless-stopped
 
 volumes:
-  maintenance-data:
+  workorder-data:

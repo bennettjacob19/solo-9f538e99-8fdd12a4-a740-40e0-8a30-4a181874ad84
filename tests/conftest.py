@@ -8,8 +8,7 @@ import pytest
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from app.config import get_paths  # noqa: E402
-from app.state import AppState, state as global_state  # noqa: E402
+from app.state import AppState  # noqa: E402
 
 
 @pytest.fixture()
